@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "206299544209",
+    "project_id": "crime-alert-system-a9fee",
+    "storage_bucket": "crime-alert-system-a9fee.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:206299544209:android:3ee30ea9aeb033960d1d30",
+        "android_client_info": {
+          "package_name": "com.example.crime_alert_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAKTRSrUbyudfSLeOFLcbEIagjJeruLCKA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
