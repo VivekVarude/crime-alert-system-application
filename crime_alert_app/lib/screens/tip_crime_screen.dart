@@ -26,7 +26,7 @@ class _TipCrimeScreenState extends State<TipCrimeScreen> {
     
     setState(() => sending = true);
     
-    Position pos;
+    Position? pos;
     try {
       pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
     } catch (e) {
@@ -54,14 +54,16 @@ class _TipCrimeScreenState extends State<TipCrimeScreen> {
         reporterContact: contact,
       );
       
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tip submitted!')));
-        Navigator.pop(context);
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tip submitted!')));
+      Navigator.pop(context);
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
     }
-    setState(() => sending = false);
+    if (mounted) {
+      setState(() => sending = false);
+    }
   }
 
   @override
@@ -86,7 +88,7 @@ class _TipCrimeScreenState extends State<TipCrimeScreen> {
           title: const Text("Submit Anonymously"),
           subtitle: const Text("Your identity won't be shown"),
           value: isAnonymous,
-          onChanged: (v) => setState(() => isAnonymous = v ?? false),
+          onChanged: (v) => setState(() => isAnonymous = v),
           activeThumbColor: const Color(0xFFFFA726),
         )),
         if (isAnonymous) ...[
