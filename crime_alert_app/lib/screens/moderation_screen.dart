@@ -42,9 +42,9 @@ class _ModerationScreenState extends State<ModerationScreen> with SingleTickerPr
       await SupabaseService.approveCrime(c.id); 
       pendingCrimes.removeWhere((x) => x.id == c.id); 
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Approved'), backgroundColor: Colors.green)); 
-      setState(() {}); 
+      if (mounted) setState(() {});
     } catch (e) { 
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red)); 
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
     }
   }
 
@@ -53,9 +53,9 @@ class _ModerationScreenState extends State<ModerationScreen> with SingleTickerPr
       await SupabaseService.rejectCrime(c.id); 
       pendingCrimes.removeWhere((x) => x.id == c.id); 
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Rejected'), backgroundColor: Colors.orange)); 
-      setState(() {}); 
+      if (mounted) setState(() {});
     } catch (e) { 
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red)); 
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
     }
   }
 
@@ -64,9 +64,9 @@ class _ModerationScreenState extends State<ModerationScreen> with SingleTickerPr
       await SupabaseService.approveTip(tip['id']); 
       pendingTips.removeWhere((x) => x['id'] == tip['id']); 
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tip Approved'), backgroundColor: Colors.green)); 
-      setState(() {}); 
+      if (mounted) setState(() {});
     } catch (e) { 
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red)); 
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
     }
   }
 
@@ -88,9 +88,9 @@ class _ModerationScreenState extends State<ModerationScreen> with SingleTickerPr
         await SupabaseService.rejectTip(tip['id'], result); 
         pendingTips.removeWhere((x) => x['id'] == tip['id']); 
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tip Rejected'), backgroundColor: Colors.orange)); 
-        setState(() {}); 
+        if (mounted) setState(() {});
       } catch (e) { 
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red)); 
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
       }
     }
   }

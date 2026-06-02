@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -45,7 +46,8 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _loadData() async {
     try {
-      allCrimes = await SupabaseService.getApprovedCrimes();
+      allCrimes = await SupabaseService.getApprovedCrimes()
+          .timeout(const Duration(seconds: 20), onTimeout: () => throw TimeoutException('Crime data fetch timed out'));
       debugPrint("Loaded ${allCrimes.length} crimes from DB");
     } catch (e) {
       debugPrint("Error loading crimes: $e");
@@ -81,7 +83,10 @@ class _MapScreenState extends State<MapScreen> {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
-        final position = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+         final position = await Geolocator.getCurrentPosition(
+           desiredAccuracy: LocationAccuracy.high,
+           timeLimit: const Duration(seconds: 10),
+         ).timeout(const Duration(seconds: 15));
         userPos = LatLng(position.latitude, position.longitude);
         locationLoaded = true;
       } else {
@@ -101,7 +106,7 @@ class _MapScreenState extends State<MapScreen> {
         lon: userPos.longitude,
         radiusKm: radiusKm,
         daysBack: 7,
-      );
+      ).timeout(const Duration(seconds: 15), onTimeout: () => throw TimeoutException('Risk check timed out'));
 
       overallRisk = categoryRisk['overall_risk'] ?? 'low';
       categoryAlert = categoryRisk['category_alert'];
@@ -130,7 +135,7 @@ class _MapScreenState extends State<MapScreen> {
         userLon: userPos.longitude,
         areaType: areaType,
         searchRadiusMeters: radiusKm * 1000.0,
-      );
+      ).timeout(const Duration(seconds: 20), onTimeout: () => throw TimeoutException('Danger zone detection timed out'));
     } catch (e) {
       debugPrint("Danger zone error: $e");
     }
@@ -267,7 +272,7 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   LatLng? _crimeLatLng(Map<String, dynamic> crime) {
-    final loc = crime['location_text'] ?? crime['location'];
+    final loc = crime['location'] ?? crime['location_text'];
     if (loc is Map && loc['coordinates'] is List) {
       final coords = loc['coordinates'] as List;
       if (coords.length >= 2) {
@@ -334,7 +339,9 @@ class _MapScreenState extends State<MapScreen> {
       final lon = data.getFloat64(offset, endian);
       final lat = data.getFloat64(offset + 8, endian);
       if (lat.isFinite && lon.isFinite) return LatLng(lat, lon);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint("WKB parse error: $e for hex: $hex");
+    }
 
     return null;
   }

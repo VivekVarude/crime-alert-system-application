@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../services/supabase_service.dart';
@@ -18,6 +20,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
   bool loading = true;
   bool sending = false;
   bool actionLoading = false;
+  Timer? pollTimer;
 
   bool get _isResponder {
     final role = (SupabaseService.currentUser?['role'] ?? '').toString().toLowerCase();
@@ -28,20 +31,29 @@ class _AlertsScreenState extends State<AlertsScreen> {
   void initState() {
     super.initState();
     loadAlerts();
+    pollTimer = Timer.periodic(const Duration(seconds: 15), (_) => loadAlerts(silent: true));
   }
 
   @override
   void dispose() {
+    pollTimer?.cancel();
     messageCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> loadAlerts() async {
-    setState(() => loading = true);
+  Future<void> loadAlerts({bool silent = false}) async {
+    final previousActive = helpRequests.where((request) => request['active'] == true).length;
+    if (!silent) setState(() => loading = true);
     try {
       helpRequests = _isResponder
           ? await SupabaseService.getHelpRequestsForResponder()
           : await SupabaseService.getMyHelpRequests();
+      final nextActive = helpRequests.where((request) => request['active'] == true).length;
+      if (silent && _isResponder && nextActive > previousActive && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('New active help request received'), backgroundColor: Colors.red),
+        );
+      }
     } catch (e) {
       debugPrint(e.toString());
       helpRequests = [];
@@ -140,6 +152,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _copyReporterPhone(Map<String, dynamic>? creator) async {
+    final phone = creator?['phone']?.toString();
+    if (phone == null || phone.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reporter phone copied')));
   }
 
   @override
@@ -357,6 +377,17 @@ class _AlertsScreenState extends State<AlertsScreen> {
                   ),
                 ),
               ),
+              if ((creator?['phone'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _copyReporterPhone(creator),
+                    icon: const Icon(Icons.call),
+                    label: const Text('Call Reporter'),
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 children: [

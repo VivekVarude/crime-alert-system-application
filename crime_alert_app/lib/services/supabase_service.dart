@@ -1,6 +1,5 @@
 // lib/services/supabase_service.dart
 import 'dart:math';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants.dart';
@@ -125,44 +124,48 @@ class SupabaseService {
   }
 
 // ───────────────── CRIME DATA ─────────────────
-  static Future<List<Map<String, dynamic>>> getCrimes() async {
-    final res = await client
+static Future<List<Map<String, dynamic>>> getCrimes() async {
+  final res = await client
+      .from('crime_data')
+      .select('*, location_text:location')
+      .order('created_at', ascending: false)
+      .limit(500);
+  return List<Map<String, dynamic>>.from(res);
+}
+
+static Future<List<Map<String, dynamic>>> getApprovedCrimes() async {
+  // First try verified status
+  var res = await client
+      .from('crime_data')
+      .select('*, location_text:location')
+      .eq('status', 'verified')
+      .order('created_at', ascending: false)
+      .limit(500);
+  
+  List<Map<String, dynamic>> crimes = List<Map<String, dynamic>>.from(res);
+  
+  // If no verified crimes, also include reported (for testing)
+  if (crimes.isEmpty) {
+    res = await client
         .from('crime_data')
         .select('*, location_text:location')
-        .order('created_at', ascending: false);
-    return List<Map<String, dynamic>>.from(res);
+        .order('created_at', ascending: false)
+        .limit(500);
+    crimes = List<Map<String, dynamic>>.from(res);
   }
+  
+  return crimes;
+}
 
-  static Future<List<Map<String, dynamic>>> getApprovedCrimes() async {
-    // First try verified status
-    var res = await client
-        .from('crime_data')
-        .select('*, location_text:location')
-        .eq('status', 'verified')
-        .order('created_at', ascending: false);
-    
-    List<Map<String, dynamic>> crimes = List<Map<String, dynamic>>.from(res);
-    
-    // If no verified crimes, also include reported (for testing)
-    if (crimes.isEmpty) {
-      res = await client
-          .from('crime_data')
-          .select('*, location_text:location')
-          .order('created_at', ascending: false);
-      crimes = List<Map<String, dynamic>>.from(res);
-    }
-    
-    return crimes;
-  }
-
-  static Future<List<Map<String, dynamic>>> getPendingCrimes() async {
-    final res = await client
-        .from('crime_data')
-        .select()
-        .eq('status', 'reported')
-        .order('created_at', ascending: false);
-    return List<Map<String, dynamic>>.from(res);
-  }
+static Future<List<Map<String, dynamic>>> getPendingCrimes() async {
+  final res = await client
+      .from('crime_data')
+      .select()
+      .eq('status', 'reported')
+      .order('created_at', ascending: false)
+      .limit(500);
+  return List<Map<String, dynamic>>.from(res);
+}
 
   static Future<void> reportCrime({
     required String reporterId,
@@ -481,8 +484,11 @@ class SupabaseService {
       final sev = (c["severity"] ?? "minor").toString().toLowerCase();
       if (sev == "critical") {
         critical++;
-      } else if (sev == "moderate") moderate++;
-      else minor++;
+      } else if (sev == "moderate") {
+        moderate++;
+      } else {
+        minor++;
+      }
     }
 
     return {
@@ -499,6 +505,19 @@ class SupabaseService {
         .select()
         .eq('status', 'pending')
         .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(res);
+  }
+
+  static Future<List<Map<String, dynamic>>> getMyTips() async {
+    final userId = currentUser?['id'];
+    if (userId == null) return [];
+
+    final res = await client
+        .from('anonymous_tips')
+        .select('*, location_text:location')
+        .eq('reporter_id', userId)
+        .order('created_at', ascending: false);
+
     return List<Map<String, dynamic>>.from(res);
   }
 
@@ -558,6 +577,92 @@ class SupabaseService {
       'moderator_notes': notes,
       'moderated_at': DateTime.now().toIso8601String(),
     }).eq('id', tipId);
+  }
+
+  static Future<int> getActiveHelpRequestCount() async {
+    final role = (currentUser?['role'] ?? '').toString().toLowerCase();
+    if (role != 'admin' && role != 'police') return 0;
+
+    final requests = await getHelpRequestsForResponder();
+    return requests.where((request) => request['active'] == true).length;
+  }
+
+  // ADMIN USER MANAGEMENT
+  static Future<List<Map<String, dynamic>>> getAdminUsers() async {
+    final res = await client
+        .from('users')
+        .select()
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(res);
+  }
+
+  static Future<Map<String, dynamic>?> createAdminUser({
+    required String name,
+    required String email,
+    required String password,
+    String? phone,
+    String? dob,
+    required String role,
+    required bool isVerified,
+  }) async {
+    final inserted = await client
+        .from('users')
+        .insert({
+          'name': name,
+          'email': email,
+          'phone': phone,
+          'dob': dob,
+          'role': role,
+          'password_hash': password,
+          'is_verified': isVerified,
+        })
+        .select()
+        .maybeSingle();
+
+    return inserted == null ? null : Map<String, dynamic>.from(inserted);
+  }
+
+  static Future<void> updateAdminUser({
+    required String id,
+    required String name,
+    required String email,
+    String? phone,
+    String? dob,
+    required String role,
+    required bool isVerified,
+    String? password,
+  }) async {
+    final selfId = currentUser?['id']?.toString();
+    final currentRole = currentUser?['role']?.toString().toLowerCase();
+    final nextRole = role.toLowerCase();
+
+    if (selfId == id && currentRole == 'admin' && nextRole != 'admin') {
+      throw Exception('You cannot remove your own admin role');
+    }
+
+    final data = <String, dynamic>{
+      'name': name,
+      'email': email,
+      'phone': phone,
+      'dob': dob,
+      'role': role,
+      'is_verified': isVerified,
+    };
+    if (password != null && password.trim().isNotEmpty) {
+      data['password_hash'] = password.trim();
+    }
+
+    await client.from('users').update(data).eq('id', id);
+    if (selfId == id && currentUser != null) {
+      currentUser = {...currentUser!, ...data};
+    }
+  }
+
+  static Future<void> deleteAdminUser(String id) async {
+    if (currentUser?['id']?.toString() == id) {
+      throw Exception('You cannot delete yourself from this screen');
+    }
+    await client.from('users').delete().eq('id', id);
   }
 
   // ───────────────── THRESHOLD-BASED DANGER ZONE (PostGIS) ─────────────────
@@ -744,7 +849,9 @@ class SupabaseService {
       final lon = data.getFloat64(offset, endian);
       final lat = data.getFloat64(offset + 8, endian);
       if (lat.isFinite && lon.isFinite) return (lat: lat, lon: lon);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint("WKB parse error: $e for hex: $hex");
+    }
 
     return null;
   }
@@ -814,7 +921,7 @@ class SupabaseService {
       }
 
       double cLat = 0, cLon = 0;
-      final loc = crime['location_text'] ?? crime['location'];
+      final loc = crime['location'] ?? crime['location_text'];
       
       final parsedLocation = _parseLocation(loc);
       if (parsedLocation != null) {
@@ -836,7 +943,7 @@ class SupabaseService {
       }
     }
     
-    debugPrint("calculateCategoryRisk: $filteredCrimes.length crimes within ${radiusKm}km");
+    debugPrint("calculateCategoryRisk: ${filteredCrimes.length} crimes within ${radiusKm}km");
     debugPrint("User location: lat=$lat, lon=$lon");
     
     // Calculate overall score

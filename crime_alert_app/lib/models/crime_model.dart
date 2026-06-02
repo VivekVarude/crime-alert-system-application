@@ -1,6 +1,6 @@
 enum CrimeSeverity { minor, moderate, critical }
 
-enum CrimeStatus { reported, verified, in_progress, resolved, dismissed }
+enum CrimeStatus { reported, verified, inProgress, resolved, dismissed }
 
 class CrimeModel {
   final String id;
@@ -88,7 +88,7 @@ class CrimeModel {
   static CrimeStatus _parseStatus(dynamic value) {
     final s = (value ?? 'reported').toString().toLowerCase();
     if (s == 'verified') return CrimeStatus.verified;
-    if (s == 'in_progress') return CrimeStatus.in_progress;
+    if (s == 'in_progress') return CrimeStatus.inProgress;
     if (s == 'resolved') return CrimeStatus.resolved;
     if (s == 'dismissed') return CrimeStatus.dismissed;
     return CrimeStatus.reported;
@@ -100,7 +100,7 @@ class CrimeModel {
         'description': description,
         'category': category,
         'severity': severity.name,
-        'status': status.name,
+        'status': _statusValue(status),
         'city': city,
         'address': address,
         'location': 'POINT($longitude $latitude)',
@@ -117,5 +117,10 @@ class CrimeModel {
     final period = hour >= 12 ? 'PM' : 'AM';
     final displayHour = hour > 12 ? hour - 12 : (hour == 0 ? 12 : hour);
     return '${displayHour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} $period';
+  }
+
+  static String _statusValue(CrimeStatus status) {
+    if (status == CrimeStatus.inProgress) return 'in_progress';
+    return status.name;
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 
 class NotificationService {
   static final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
@@ -15,31 +16,31 @@ class NotificationService {
 
       try {
         _fcmToken = await FirebaseMessaging.instance.getToken();
-        print('FCM Token: $_fcmToken');
+        debugPrint('FCM Token: $_fcmToken');
       } catch (e) {
-        print('FCM token error (non-fatal): $e');
+        debugPrint('FCM token error (non-fatal): $e');
       }
 
       FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
       FirebaseMessaging.onMessageOpenedApp.listen(_handleMessageOpenedApp);
     } catch (e) {
-      print('NotificationService init error: $e');
+      debugPrint('NotificationService init error: $e');
     }
   }
 
   static void _onNotificationTap(NotificationResponse response) {
     final payload = response.payload;
     if (payload != null) {
-      print('Notification tapped: $payload');
+      debugPrint('Notification tapped: $payload');
     }
   }
 
   static void _handleForegroundMessage(RemoteMessage message) {
-    print('Foreground message: ${message.notification?.title}');
+    debugPrint('Foreground message: ${message.notification?.title}');
   }
 
   static void _handleMessageOpenedApp(RemoteMessage message) {
-    print('Message opened app: ${message.notification?.title}');
+    debugPrint('Message opened app: ${message.notification?.title}');
   }
 
   static Future<void> requestPermission() async {
@@ -52,7 +53,7 @@ class NotificationService {
       provisional: false,
       sound: true,
     );
-    print('Permission status: ${settings.authorizationStatus}');
+    debugPrint('Permission status: ${settings.authorizationStatus}');
   }
 
   static Future<void> showLocalAlert(String title, String body) async {

@@ -12,6 +12,9 @@ import 'screens/moderation_screen.dart';
 import 'screens/statistics_screen.dart';
 import 'screens/signup_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/my_reports_screen.dart';
+import 'screens/emergency_hub_screen.dart';
+import 'screens/admin_panel_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,8 +55,13 @@ class MyApp extends StatelessWidget {
         '/report-crime': (_) => const ReportCrimeScreen(),
         '/submit-tip': (_) => const TipCrimeScreen(),
         '/alerts': (_) => const AlertsScreen(),
+        '/need-help': (_) => const AlertsScreen(),
+        '/help-requests': (_) => const AlertsScreen(),
+        '/my-reports': (_) => const MyReportsScreen(),
+        '/emergency': (_) => const EmergencyHubScreen(),
         '/moderation': (_) => const ModerationScreen(),
         '/statistics': (_) => const StatisticsScreen(),
+        '/admin-panel': (_) => const AdminPanelScreen(),
         '/profile': (_) => const ProfileScreen(),
       },
     );

@@ -1,13 +1,14 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'dart:math';
-import 'dart:typed_data';
+import '../services/notification_service.dart';
 import '../services/supabase_service.dart';
-import 'map_screen.dart';
 import 'report_crime_screen.dart';
 import 'tip_crime_screen.dart';
-import 'alerts_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -27,9 +28,50 @@ class _HomeScreenState extends State<HomeScreen> {
   String? safetyTip;
   Map<String, int> categoryScores = {};
   int radiusKm = 10;
+  int activeHelpCount = 0;
+  Timer? helpPollTimer;
+  String? preventionTip;
+  bool _hasShownDangerNotification = false;
+
+  static const Map<String, String> _categoryPreventionTips = {
+    'theft': 'Keep valuables out of sight. Secure your phone and wallet. Avoid displaying cash in public.',
+    'robbery': 'Stay alert at ATMs and deserted areas. Avoid walking alone after dark. Keep emergency contacts handy.',
+    'assault': 'Travel in groups. Stick to well-lit, populated areas. Avoid shortcuts through isolated spots.',
+    'burglary': 'Lock all doors and windows before leaving. Install motion sensor lights. Never leave spare keys outside.',
+    'vandalism': 'Park in well-lit areas. Install security cameras. Report suspicious activity immediately.',
+    'fraud': 'Never share OTPs or bank details. Verify caller identity. Avoid clicking unknown links.',
+    'kidnapping': 'Share your live location with family. Avoid traveling alone at night. Vary your daily routes.',
+    'murder': 'Extreme caution advised. Avoid high-risk areas. Travel with an escort. Inform police of suspicious activity.',
+    'drug': 'Avoid suspicious neighborhoods. Report drug activity to authorities. Stay away from known hotspots.',
+    'traffic': 'Follow traffic rules. Wear seatbelts and helmets. Avoid speeding and distracted driving.',
+    'cybercrime': 'Use strong unique passwords. Enable two-factor authentication. Don\'t click on suspicious emails or links.',
+    'domestic_violence': 'Reach out to helplines. Keep emergency numbers saved. Have a safety plan ready.',
+    'sexual_harassment': 'Stay in groups. Use safety apps. Report incidents immediately. Keep pepper spray handy.',
+    'pickpocketing': 'Keep bags zipped and in front. Don\'t keep phones in back pockets. Be aware of crowded areas.',
+    'chain_snatching': 'Avoid wearing expensive jewelry in public. Stay aware of two-wheeler riders nearby.',
+  };
+
+  static const List<String> _safeZoneMessages = [
+    'Your area is safe. Stay alert and enjoy your day!',
+    'No significant crime detected nearby. Keep being aware of your surroundings.',
+    'Low crime activity in your zone. Perfect time to explore — but stay vigilant!',
+    'All clear in your area! Remember, safety is a habit, not a coincidence.',
+    'Peaceful zone ahead. Stay cautious and carry on!',
+  ];
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    _loadActiveHelpCount();
+    helpPollTimer = Timer.periodic(const Duration(seconds: 15), (_) => _loadActiveHelpCount());
+  }
+
+  @override
+  void dispose() {
+    helpPollTimer?.cancel();
+    super.dispose();
+  }
 
   String _role() => (SupabaseService.currentUser?['role'] ?? 'citizen').toString().toLowerCase();
 
@@ -69,8 +111,11 @@ class _HomeScreenState extends State<HomeScreen> {
         var sev = (c['severity'] ?? 'minor').toString().toLowerCase();
         if (sev.contains('critical')) {
           severityStats['critical'] = (severityStats['critical'] ?? 0) + 1;
-        } else if (sev.contains('moderate')) severityStats['moderate'] = (severityStats['moderate'] ?? 0) + 1;
-        else severityStats['minor'] = (severityStats['minor'] ?? 0) + 1;
+        } else if (sev.contains('moderate')) {
+          severityStats['moderate'] = (severityStats['moderate'] ?? 0) + 1;
+        } else {
+          severityStats['minor'] = (severityStats['minor'] ?? 0) + 1;
+        }
       }
       
       // Calculate category-based risk
@@ -88,11 +133,41 @@ class _HomeScreenState extends State<HomeScreen> {
         
         if (dominantCategory != null) {
           safetyTip = await SupabaseService.getSafetyTipForCategory(dominantCategory!);
+          preventionTip = _categoryPreventionTips[dominantCategory!.toLowerCase()];
+        }
+
+        if (overallRisk == 'high' && !_hasShownDangerNotification) {
+          _hasShownDangerNotification = true;
+          NotificationService.showDangerAlert(
+            title: categoryAlert ?? '⚠️ High Risk Zone',
+            body: 'You are in a high-crime area. ${preventionTip ?? "Stay vigilant."}',
+            latitude: userLocation.latitude,
+            longitude: userLocation.longitude,
+          );
+        } else if (overallRisk == 'low' || overallRisk == 'moderate') {
+          _hasShownDangerNotification = false;
         }
       }
     } catch (e) { debugPrint("Error: $e"); }
     if (!mounted) return;
     setState(() => loading = false);
+  }
+
+  Future<void> _loadActiveHelpCount() async {
+    final role = _role();
+    if (!_isResponderRole(role)) return;
+    try {
+      final count = await SupabaseService.getActiveHelpRequestCount();
+      if (mounted) setState(() => activeHelpCount = count);
+    } catch (e) {
+      debugPrint('Help count error: $e');
+    }
+  }
+
+  Future<void> _logout() async {
+    await SupabaseService.logout();
+    if (!mounted) return;
+    Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false);
   }
 
   bool _isResponderRole(String role) => role == 'police' || role == 'admin';
@@ -123,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   LatLng? _crimeLatLng(Map<String, dynamic> crime) {
-    final loc = crime['location_text'] ?? crime['location'];
+    final loc = crime['location'] ?? crime['location_text'];
     if (loc is Map && loc['coordinates'] is List) {
       final coords = loc['coordinates'] as List;
       if (coords.length >= 2) {
@@ -221,71 +296,488 @@ class _HomeScreenState extends State<HomeScreen> {
     var sevCounts = severityStats;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FB),
+      backgroundColor: const Color(0xFFEAF3FB),
       appBar: AppBar(
-        title: const Text('Crime Alert Dashboard', style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: const Color(0xFF7B6CFF),
+        title: const Text(
+          'Crime Alert',
+          style: TextStyle(color: Color(0xFF15234E), fontWeight: FontWeight.w800),
+        ),
+        centerTitle: false,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        backgroundColor: const Color(0xFFEAF3FB),
+        foregroundColor: const Color(0xFF15234E),
         actions: [
-          IconButton(icon: const Icon(Icons.warning_amber), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AlertsScreen()))),
-          IconButton(icon: const Icon(Icons.logout), onPressed: () async { await SupabaseService.logout(); if (!mounted) return; Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false); }),
+          if (_isResponderRole(role))
+            IconButton(
+              icon: _helpIconWithBadge(),
+              onPressed: () => Navigator.pushNamed(context, '/help-requests').then((_) => _loadActiveHelpCount()),
+            )
+          else
+            IconButton(
+              icon: const Icon(Icons.emergency_share),
+              onPressed: () => Navigator.pushNamed(context, '/need-help'),
+            ),
+          IconButton(icon: const Icon(Icons.logout), onPressed: _logout),
         ],
       ),
       floatingActionButton: _isLocalUserRole(role)
-          ? FloatingActionButton.extended(backgroundColor: const Color(0xFFFFA726), icon: const Icon(Icons.lightbulb), label: const Text("Submit Tip"), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TipCrimeScreen())))
-          : FloatingActionButton.extended(backgroundColor: const Color(0xFFFFA726), icon: const Icon(Icons.report), label: const Text("Report Crime"), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportCrimeScreen()))),
-      body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const SizedBox(height: 10),
-        Text("Welcome, ${SupabaseService.currentUser?['name'] ?? "User"}", style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1F243B))),
-        const SizedBox(height: 16),
-        if (overallRisk == 'high' || overallRisk == 'moderate') _riskAlertCard(),
-        if (overallRisk == 'high' || overallRisk == 'moderate') const SizedBox(height: 16),
-        _summaryCard(role),
-        if (!_isResponderRole(role)) ...[
-          const SizedBox(height: 12),
-          _radiusSelector(),
-        ],
-        const SizedBox(height: 20),
-        _analyticsCard(sevCounts),
-        const SizedBox(height: 20),
-        _categoryCard(counts),
-      ])),
+          ? FloatingActionButton.extended(
+              backgroundColor: const Color(0xFFFF8A1F),
+              foregroundColor: Colors.white,
+              elevation: 4,
+              icon: const Icon(Icons.lightbulb_outline),
+              label: const Text("Submit Tip"),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TipCrimeScreen())),
+            )
+          : FloatingActionButton.extended(
+              backgroundColor: const Color(0xFFFF8A1F),
+              foregroundColor: Colors.white,
+              elevation: 4,
+              icon: const Icon(Icons.report_outlined),
+              label: const Text("Report Crime"),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportCrimeScreen())),
+            ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          children: [
+            _dashboardHero(role),
+            const SizedBox(height: 14),
+            _safetyAlertsSection(),
+            if (overallRisk == 'high' || overallRisk == 'moderate') ...[
+              const SizedBox(height: 12),
+              _riskAlertCard(),
+            ],
+            if (!_isResponderRole(role)) ...[
+              const SizedBox(height: 14),
+              _radiusSelector(),
+            ],
+            const SizedBox(height: 18),
+            _quickActions(role),
+            const SizedBox(height: 18),
+            _analyticsCard(sevCounts),
+            const SizedBox(height: 18),
+            _categoryCard(counts),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _summaryCard(String role) {
+  Widget _dashboardHero(String role) {
+    final riskText = overallRisk[0].toUpperCase() + overallRisk.substring(1);
+    final riskColor = overallRisk == 'high'
+        ? const Color(0xFFFF4D4F)
+        : overallRisk == 'moderate'
+            ? const Color(0xFFFFA726)
+            : const Color(0xFF1DBF73);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF253D8F), Color(0xFF446BE7)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF253D8F).withValues(alpha: 0.28),
+            blurRadius: 26,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.shield_outlined, color: Colors.white),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Welcome, ${SupabaseService.currentUser?['name'] ?? "User"}",
+                      style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      _isResponderRole(role) ? 'Responder command overview' : 'Your local safety snapshot',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.72)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(child: _heroMetric('Reports', crimes.length.toString(), _isResponderRole(role) ? 'Across region' : 'Within $radiusKm km')),
+              const SizedBox(width: 10),
+              Expanded(child: _heroMetric('Risk', riskText, 'Current level', valueColor: riskColor)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroMetric(String label, String value, String caption, {Color? valueColor}) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 12)),
+          const SizedBox(height: 6),
+          Text(value, style: TextStyle(color: valueColor ?? Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 2),
+          Text(caption, style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
+  Widget _helpIconWithBadge() {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(Icons.support_agent, color: activeHelpCount > 0 ? Colors.redAccent : null),
+        if (activeHelpCount > 0)
+          Positioned(
+            right: -8,
+            top: -8,
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+              child: Text(
+                activeHelpCount.toString(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _safetyAlertsSection() {
+    final isSafe = overallRisk == 'low';
+    final riskColor = isSafe
+        ? const Color(0xFF1DBF73)
+        : overallRisk == 'high'
+            ? const Color(0xFFFF4D4F)
+            : const Color(0xFFFFA726);
+    final riskIcon = isSafe ? Icons.shield : Icons.warning_rounded;
+    final riskLabel = isSafe ? 'Safe Zone' : overallRisk == 'high' ? 'High Risk' : 'Moderate Risk';
+    final msg = isSafe
+        ? _safeZoneMessages[DateTime.now().second % _safeZoneMessages.length]
+        : preventionTip;
+
     return Card(
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      elevation: 2,
-      child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text("Total Reports", style: TextStyle(color: Colors.grey)),
-          const SizedBox(height: 6),
-          Text("${crimes.length}", style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Color(0xFF5B4BFF))),
-          Text(_isResponderRole(role) ? "Across region" : "Within $radiusKm km radius", style: const TextStyle(color: Colors.grey, fontSize: 12)),
-        ])),
-        ElevatedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MapScreen())), icon: const Icon(Icons.map), label: const Text("Open Map"), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF5B4BFF), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)))),
-      ])),
+      shadowColor: riskColor.withValues(alpha: 0.2),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(color: riskColor.withValues(alpha: 0.3), width: 1.2),
+      ),
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: riskColor.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(riskIcon, color: riskColor, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        riskLabel,
+                        style: TextStyle(
+                          color: riskColor,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 17,
+                        ),
+                      ),
+                      Text(
+                        isSafe
+                            ? 'Within $radiusKm km radius'
+                            : 'Dominant: ${dominantCategory?.toUpperCase() ?? "Unknown"}',
+                        style: TextStyle(
+                          color: riskColor.withValues(alpha: 0.7),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: riskColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.radar, size: 14, color: riskColor),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$radiusKm km',
+                        style: TextStyle(
+                          color: riskColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (msg != null) ...[
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isSafe
+                      ? const Color(0xFF1DBF73).withValues(alpha: 0.06)
+                      : const Color(0xFF5B4BFF).withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isSafe
+                        ? const Color(0xFF1DBF73).withValues(alpha: 0.15)
+                        : const Color(0xFF5B4BFF).withValues(alpha: 0.15),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      isSafe ? Icons.emoji_objects_outlined : Icons.lightbulb_outline,
+                      color: isSafe ? const Color(0xFF1DBF73) : const Color(0xFF5B4BFF),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        msg,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isSafe
+                              ? const Color(0xFF1DBF73).withValues(alpha: 0.85)
+                              : const Color(0xFF1F243B),
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (categoryScores.isNotEmpty && overallRisk != 'low') ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              const Text(
+                'Crime Breakdown',
+                style: TextStyle(
+                  color: Color(0xFF15234E),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: categoryScores.entries.map((e) {
+                  final total = categoryScores.values.fold(0, (a, b) => a + b);
+                  final pct = total > 0 ? (e.value / total * 100).round() : 0;
+                  final isDominant = e.key == dominantCategory;
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: isDominant
+                          ? riskColor.withValues(alpha: 0.15)
+                          : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(8),
+                      border: isDominant
+                          ? Border.all(color: riskColor.withValues(alpha: 0.3))
+                          : null,
+                    ),
+                    child: Text(
+                      '${e.key.toUpperCase()} $pct%',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: isDominant ? FontWeight.w800 : FontWeight.w500,
+                        color: isDominant ? riskColor : Colors.grey.shade600,
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickActions(String role) {
+    final responder = _isResponderRole(role);
+    final admin = role == 'admin';
+    final actions = <_HomeAction>[
+      _HomeAction('Crime Map', Icons.map, Colors.green, '/map'),
+      if (!responder) _HomeAction('Emergency Hub', Icons.health_and_safety, Colors.red, '/emergency'),
+      if (!responder) _HomeAction('Need Help', Icons.emergency_share, Colors.red, '/need-help'),
+      if (!responder) _HomeAction('My Reports', Icons.assignment, const Color(0xFF5B4BFF), '/my-reports'),
+      if (!responder) _HomeAction('Report Tip', Icons.lightbulb, const Color(0xFFFFA726), '/submit-tip'),
+      if (responder) _HomeAction('Help Requests', Icons.support_agent, activeHelpCount > 0 ? Colors.red : const Color(0xFF5B4BFF), '/help-requests', badge: activeHelpCount),
+      if (responder) _HomeAction('Tip Moderation', Icons.fact_check, const Color(0xFF5B4BFF), '/moderation'),
+      if (responder) _HomeAction('Manage Crimes', Icons.report, const Color(0xFFFFA726), '/report-crime'),
+      if (responder) _HomeAction('Statistics', Icons.bar_chart, Colors.green, '/statistics'),
+      if (admin) _HomeAction('Admin Panel', Icons.admin_panel_settings, const Color(0xFF1F243B), '/admin-panel'),
+    ];
+
+    return Card(
+      color: Colors.white,
+      shadowColor: const Color(0xFF233B77).withValues(alpha: 0.12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Quick Actions', style: TextStyle(color: Color(0xFF15234E), fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 14),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: actions.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisExtent: 100,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+              ),
+              itemBuilder: (_, index) {
+                final action = actions[index];
+                return InkWell(
+                  onTap: () => Navigator.pushNamed(context, action.route).then((_) => _loadActiveHelpCount()),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: action.badge > 0 ? Colors.red.withValues(alpha: 0.08) : const Color(0xFFF2F6FA),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: action.badge > 0 ? Colors.red : const Color(0xFFE4ECF5)),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: action.color.withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(action.icon, color: action.color, size: 18),
+                            ),
+                            if (action.badge > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: CircleAvatar(
+                                  radius: 10,
+                                  backgroundColor: Colors.red,
+                                  child: Text('${action.badge}', style: const TextStyle(color: Colors.white, fontSize: 10)),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          action.label,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Color(0xFF25314D), fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _radiusSelector() {
-    return Card(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+      ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
-            const Icon(Icons.radar, color: Color(0xFF7B6CFF)),
+            const Icon(Icons.radar, color: Color(0xFF253D8F)),
             const SizedBox(width: 10),
-            const Text("Area", style: TextStyle(fontWeight: FontWeight.w600)),
+            const Text("Area", style: TextStyle(color: Color(0xFF15234E), fontWeight: FontWeight.w800)),
             const Spacer(),
             ...[5, 10, 20].map((km) => Padding(
               padding: const EdgeInsets.only(left: 6),
               child: ChoiceChip(
                 label: Text("${km}km"),
                 selected: radiusKm == km,
+                selectedColor: const Color(0xFF253D8F),
+                labelStyle: TextStyle(
+                  color: radiusKm == km ? Colors.white : const Color(0xFF6D7890),
+                  fontWeight: FontWeight.w700,
+                ),
+                backgroundColor: const Color(0xFFF2F6FA),
+                side: BorderSide.none,
                 onSelected: (_) {
                   setState(() => radiusKm = km);
                   _load();
@@ -302,10 +794,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final total = sevCounts['total'] ?? 0;
     return Card(
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      elevation: 0,
       child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-        const Align(alignment: Alignment.centerLeft, child: Text("Crime Analytics (Severity)", style: TextStyle(color: Color(0xFF1F243B), fontWeight: FontWeight.bold))),
+        const Align(alignment: Alignment.centerLeft, child: Text("Crime Analytics", style: TextStyle(color: Color(0xFF15234E), fontSize: 17, fontWeight: FontWeight.w800))),
         const SizedBox(height: 12),
         if (total == 0)
           const Center(child: Text("No crime data available", style: TextStyle(color: Colors.grey)))
@@ -327,10 +819,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final max = counts.values.isEmpty ? 1 : counts.values.reduce((a, b) => a > b ? a : b);
     return Card(
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      elevation: 0,
       child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-        const Align(alignment: Alignment.centerLeft, child: Text("Crimes by Category", style: TextStyle(color: Color(0xFF1F243B), fontWeight: FontWeight.bold))),
+        const Align(alignment: Alignment.centerLeft, child: Text("Crimes by Category", style: TextStyle(color: Color(0xFF15234E), fontSize: 17, fontWeight: FontWeight.w800))),
         const SizedBox(height: 12),
         if (counts.isEmpty)
           const Center(child: Text("No category data", style: TextStyle(color: Colors.grey)))
@@ -474,4 +966,14 @@ class _PiePainter extends CustomPainter {
     drawSlice(Colors.red, counts['critical'] ?? 0);
   }
   @override bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
+class _HomeAction {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final String route;
+  final int badge;
+
+  const _HomeAction(this.label, this.icon, this.color, this.route, {this.badge = 0});
 }

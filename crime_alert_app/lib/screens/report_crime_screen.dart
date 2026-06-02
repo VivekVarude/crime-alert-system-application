@@ -47,9 +47,13 @@ class _ReportCrimeScreenState extends State<ReportCrimeScreen> {
         Navigator.pop(context); 
       }
     } catch (e) { 
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e"))); 
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
+      }
     }
-    setState(() => loading = false);
+    if (mounted) {
+      setState(() => loading = false);
+    }
   }
 
   @override

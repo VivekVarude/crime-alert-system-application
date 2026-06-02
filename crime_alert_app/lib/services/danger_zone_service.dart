@@ -67,7 +67,10 @@ class DangerZoneService {
     required AreaType areaType,
     double searchRadiusMeters = 10000,
   }) async {
-    final crimes = await SupabaseService.getApprovedCrimes();
+    final crimes = await SupabaseService.getApprovedCrimes().timeout(
+      const Duration(seconds: 20),
+      onTimeout: () => throw TimeoutException('Crime data fetch timed out'),
+    );
     final crimeModels = crimes.map((e) => CrimeModel.fromJson(e)).toList();
 
     final clusters = _clusterCrimes(
